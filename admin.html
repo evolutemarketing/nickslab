@@ -1,18 +1,177 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nicks Laboratories | Secure Admin</title><style>
-*{box-sizing:border-box}body{font:15px system-ui,Arial;background:#eef5fb;color:#10294a;margin:0}header{background:#071b38;color:white;padding:20px max(20px,calc((100% - 1100px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:22px;margin:0}main{max-width:1100px;margin:30px auto;padding:0 18px}.panel{background:white;padding:24px;border-radius:16px;box-shadow:0 10px 30px #1232;margin-bottom:20px}label{display:block;font-weight:650;margin:14px 0 5px}input,select,textarea{width:100%;border:1px solid #cad8e7;border-radius:8px;padding:11px;font:inherit}input[type=checkbox]{width:auto}button{background:#1268db;color:white;border:0;border-radius:8px;padding:12px 17px;cursor:pointer;margin:7px 7px 7px 0}button.secondary{background:#456078}button.danger{background:#a8233b}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.muted{color:#62758a}.hidden{display:none!important}.product-row{border-top:1px solid #e5edf4;padding:14px 0;display:flex;justify-content:space-between;align-items:center;gap:15px}#status{white-space:pre-wrap;color:#174b77}img.preview{height:75px;width:75px;object-fit:contain}@media(max-width:700px){.grid{grid-template-columns:1fr}.product-row{align-items:flex-start;flex-direction:column}}</style></head><body>
-<header><h1>Nicks Laboratories · Admin</h1><button id="logout" class="secondary hidden">Sign out</button></header><main><p id="status" role="status"></p>
-<section id="login" class="panel"><h2>Secure Admin Login</h2><form id="loginForm"><label>Email / Login ID</label><input id="email" type="email" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required><button>Sign in</button></form></section>
-<section id="dashboard" class="hidden"><div class="panel"><h2 id="welcome">Product Management</h2><p class="muted">Changes saved here appear on the Products page automatically. Upload up to four PNG, JPEG or WebP images (5 MB each).</p><form id="productForm"><input type="hidden" id="productId"><div class="grid"><div><label>Product Name</label><input id="name" required></div><div><label>Category</label><input id="category" required></div><div><label>Pack size</label><input id="pack"></div><div><label>Ingredients / Composition</label><input id="ingredients"></div></div><label>Description</label><textarea id="description" rows="4"></textarea><label>Upload product images (up to 4)</label><input id="photos" type="file" accept="image/png,image/jpeg,image/webp" multiple><p id="currentImages" class="muted"></p><div id="imageEditor" style="display:flex;flex-wrap:wrap;gap:12px"></div><label><input id="published" type="checkbox" checked> Published</label><div><button type="submit">Save Product</button><button id="clear" type="button" class="secondary">New Product</button></div></form></div><div class="panel"><h2>Products</h2><p class="muted">Import your existing website catalogue once to enable editing here.</p><button id="importExisting" type="button" class="secondary">Import Existing Website Products</button><div id="list"></div></div></section></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="supabase-config.js"></script><script src="products-data.js"></script><script>
-(()=>{const cfg=window.NICKS_SUPABASE_CONFIG,$=id=>document.getElementById(id),status=(t)=>$('status').textContent=t;
-if(!window.supabase||!cfg){status('Supabase library/config missing.');return}const sb=window.supabase.createClient(cfg.url,cfg.key);let role=null,items=[],editingImages=[];
-const reset=()=>{$('productForm').reset();$('productId').value='';editingImages=[];renderImages();};
-function renderImages(){$('currentImages').textContent=editingImages.length+' / 4 images. Remove an image before uploading its replacement.';const wrap=$('imageEditor');wrap.replaceChildren();editingImages.forEach((src,i)=>{const d=document.createElement('div');d.style.cssText='display:grid;gap:5px;width:110px';const img=document.createElement('img');img.src=src;img.alt='Image '+(i+1);img.style.cssText='width:100px;height:90px;object-fit:contain;border:1px solid #ddd';const b=document.createElement('button');b.type='button';b.textContent='Remove';b.className='danger';b.onclick=()=>{editingImages.splice(i,1);renderImages()};d.append(img,b);wrap.append(d)})}
-async function check(){const {data:{user}}=await sb.auth.getUser();if(!user){role=null;$('login').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logout').classList.add('hidden');return}
-const {data,error}=await sb.from('admin_roles').select('role').eq('user_id',user.id).single();if(error||!data){status('This account has no admin role. Ask the Super Admin to grant access in Supabase.');await sb.auth.signOut();return}role=data.role;$('welcome').textContent=role==='super_admin'?'Super Admin · Products':'Product Admin · Products';$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');status('Signed in as '+user.email);await load()}
-async function load(){const {data,error}=await sb.from('products').select('*').order('created_at',{ascending:false});if(error){status(error.message);return}items=data||[];$('list').replaceChildren();for(const p of items){const row=document.createElement('div');row.className='product-row';const label=document.createElement('div');label.textContent=p.name+' · '+p.category+(p.published?' · Published':' · Draft');const actions=document.createElement('div');const edit=document.createElement('button');edit.textContent='Edit';edit.onclick=()=>{for(const k of ['name','category','pack','ingredients','description'])$(k).value=p[k]||'';$('productId').value=p.id;$('published').checked=p.published;editingImages=[...(p.images||[])];renderImages();status('Editing '+p.name+' — make changes and click Save Product.');window.scrollTo({top:0,behavior:'smooth'})};actions.append(edit);if(role==='super_admin'){const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=async()=>{if(!confirm('Delete '+p.name+'?'))return;const {error}=await sb.from('products').delete().eq('id',p.id);status(error?error.message:'Deleted');if(!error)await load()};actions.append(del)}row.append(label,actions);$('list').append(row)}}
-$('importExisting').onclick=async()=>{if(role!=='super_admin'){status('Super Admin required');return}const originals=Array.isArray(window.NICKS_PRODUCTS)?window.NICKS_PRODUCTS:[];if(!originals.length){status('No existing catalogue found');return}if(!confirm('Import existing website products into Supabase? Existing admin products will not be overwritten.'))return;status('Importing existing catalogue...');const existingNames=new Set(items.map(p=>(p.name||'').trim().toLowerCase()));const toImport=originals.filter(p=>!existingNames.has((p.name||'').trim().toLowerCase())).map(p=>({name:p.name,category:p.category||'Other',pack:p.pack||'',ingredients:p.ingredients||'',description:p.description||'',images:(Array.isArray(p.images)?p.images:[p.image]).filter(Boolean).slice(0,4),published:p.published!==false}));if(!toImport.length){status('All products already imported');return}const {error}=await sb.from('products').insert(toImport);if(error){status('Import failed: '+error.message);return}status('Imported '+toImport.length+' products. You can now edit them below.');await load()};
-$('loginForm').onsubmit=async e=>{e.preventDefault();status('Signing in...');const {error}=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error){status(error.message);return}await check()};$('logout').onclick=async()=>{await sb.auth.signOut();status('Signed out');await check()};$('clear').onclick=reset;
-$('productForm').onsubmit=async e=>{e.preventDefault();const id=$('productId').value;const existing=items.find(p=>p.id===id);const images=[...editingImages];const files=Array.from($('photos').files);if(images.length+files.length>4){status('Maximum four images per product.');return}status('Uploading / saving...');for(const f of files){if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>5*1024*1024){status('Images must be PNG, JPG or WebP, max 5 MB each.');return}const ext=f.type==='image/png'?'png':f.type==='image/webp'?'webp':'jpg';const path=crypto.randomUUID()+'.'+ext;const {error}=await sb.storage.from('product-images').upload(path,f,{contentType:f.type});if(error){status('Image upload failed: '+error.message);return}images.push(sb.storage.from('product-images').getPublicUrl(path).data.publicUrl)}
-const data={name:$('name').value.trim(),category:$('category').value.trim(),pack:$('pack').value.trim(),ingredients:$('ingredients').value.trim(),description:$('description').value.trim(),images,published:$('published').checked,updated_at:new Date().toISOString()};const q=id?sb.from('products').update(data).eq('id',id):sb.from('products').insert(data);const {data:saved,error}=await q.select('id');if(error){status('Save failed: '+error.message);return}if(!saved||saved.length!==1){status('Save was not confirmed. Please check Supabase permissions.');return}reset();await load();status('Saved '+(id?'changes':'new product')+' successfully. Refresh the public Products page to view updates.')};check();})();
-</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Nicks Laboratories - Product Admin</title>
+	<style>
+        *{box-sizing:border-box}body{font:15px system-ui,Arial;background:#eef5fb;color:#10294a;margin:0}header{background:#071b38;color:white;padding:20px max(20px,calc((100% - 1100px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:22px;margin:0}main{max-width:1100px;margin:30px auto;padding:24px;background:white;border-radius:16px;box-shadow:0 10px 30px #1232}label{display:block;font-weight:650;margin:14px 0 5px}input:not([type=checkbox]),textarea{display:block;width:100%;border:1px solid #cad8e7;border-radius:8px;padding:11px;font:inherit}input[type=checkbox]{width:auto}button{background:#2168db;color:white;border:0;border-radius:8px;padding:12px 17px;cursor:pointer;margin:7px 7px 7px 0}button:disabled{opacity:.5;cursor:not-allowed}#clear,#logout{background:#456078}form{margin:20px 0}.row{border-top:1px solid #e5edf4;padding:14px 0;display:flex;justify-content:space-between;align-items:center;gap:15px}.row span{flex:1}img{max-width:120px;max-height:120px;object-fit:contain}@media(max-width:700px){.row{align-items:flex-start;flex-direction:column}}
+	</style>
+</head>
+<body>
+	<header><h1>Product Management</h1><a href="products.html" style="color:white">Back to website</a></header>
+	<main>
+		<p id="status" role="status">Loading Firebase...</p>
+		<button id="login" type="button">Sign in with Google</button>
+		<button id="logout" type="button" hidden>Sign out</button>
+		<section id="dashboard" hidden>
+			<p id="account"></p>
+			<button id="import" type="button">Import existing static catalogue</button>
+			<p>Initial setup only. Existing online Supabase products must also be checked before switching.</p>
+			<form id="productForm">
+				<h2 id="formTitle">New product</h2>
+				<label>Title <input id="name" required maxlength="200"></label>
+				<label>Category <input id="category" maxlength="200"></label>
+				<label>Pack size <input id="pack" maxlength="200"></label>
+				<label>Ingredients <textarea id="ingredients" maxlength="5000"></textarea></label>
+				<label>Information <textarea id="description" maxlength="10000"></textarea></label>
+				<p>Current image: <img id="preview" alt="Current product image" hidden></p>
+				<label>Replace image URL (HTTPS or assets/ path) <input id="imageUrl"></label>
+				<label>Or upload image (JPEG, PNG or WebP) <input id="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+				<label><input id="removeImage" type="checkbox"> Remove existing images</label>
+				<p>Replacing an image replaces all existing images for this product.</p>
+				<label><input id="published" type="checkbox" checked> Published on website</label>
+				<button type="submit">Save product</button><button id="clear" type="button">New product</button>
+			</form>
+			<h2>Products</h2><div id="list"></div>
+		</section>
+	</main>
+	<script src="products-data.js"></script>
+	<script type="module">
+		import { config } from './firebase-config.js';
+		import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+		import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+		import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+		const $ = id => document.getElementById(id);
+		const status = message => { $('status').textContent = message; };
+		if (!config || !config.apiKey) {
+			status('Firebase setup is not complete.');
+			$('login').disabled = true;
+		} else {
+			const app = initializeApp(config);
+			const auth = getAuth(app);
+			const db = getFirestore(app);
+			let editing = null;
+			function resetForm() {
+				editing = null;
+				$('productForm').reset();
+				$('formTitle').textContent = 'New product';
+				$('preview').hidden = true;
+				$('preview').removeAttribute('src');
+			}
+			function editProduct(product) {
+				resetForm();
+				editing = product;
+				for (const field of ['name', 'category', 'pack', 'ingredients', 'description']) $(field).value = product[field] || '';
+				$('published').checked = product.published === true;
+				$('formTitle').textContent = 'Edit product';
+				const image = (product.images || [])[0] || product.image || '';
+				if (image) { $('preview').src = image; $('preview').hidden = false; }
+				$('productForm').scrollIntoView({ behavior: 'smooth' });
+			}
+			async function loadProducts() {
+				const snapshot = await getDocs(collection(db, 'products'));
+				const products = snapshot.docs.map(item => ({ ...item.data(), _docId: item.id }));
+				products.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+				$('list').replaceChildren();
+				for (const product of products) {
+					const row = document.createElement('div');
+					row.className = 'row';
+					const label = document.createElement('span');
+					label.textContent = (product.name || 'Untitled') + (product.published === true ? ' (published)' : ' (hidden)');
+					const edit = document.createElement('button');
+					edit.textContent = 'Edit';
+					edit.onclick = () => editProduct(product);
+					const remove = document.createElement('button');
+					remove.textContent = 'Remove from website';
+					remove.disabled = product.published !== true;
+					remove.onclick = async () => {
+						if (!confirm('Remove this product from the website? It can be republished later.')) return;
+						try {
+							await updateDoc(doc(db, 'products', product._docId), { published: false });
+							await loadProducts();
+							status('Product removed from website. Edit it to republish.');
+						} catch (error) { status('Remove failed: ' + error.message); }
+					};
+					row.append(label, edit, remove);
+					$('list').append(row);
+				}
+			}
+			function readImage(file) {
+				if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 300 * 1024) throw new Error('Use a JPEG, PNG or WebP image up to 300 KB.');
+				return new Promise((resolve, reject) => {
+					const reader = new FileReader();
+					reader.onload = () => resolve(reader.result);
+					reader.onerror = () => reject(new Error('Could not read image.'));
+					reader.readAsDataURL(file);
+				});
+			}
+			$('login').onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(error => status('Sign-in failed: ' + error.message));
+			$('logout').onclick = () => signOut(auth).catch(error => status('Sign-out failed: ' + error.message));
+			$('clear').onclick = resetForm;
+			onAuthStateChanged(auth, async user => {
+				$('login').hidden = !!user;
+				$('logout').hidden = !user;
+				$('dashboard').hidden = true;
+				if (!user) { resetForm(); $('list').replaceChildren(); status('Sign in to manage products.'); return; }
+				status('Checking admin access...');
+				try {
+					await loadProducts();
+					if (auth.currentUser?.uid !== user.uid) return;
+					$('account').textContent = 'Signed in as ' + (user.email || user.uid);
+					$('dashboard').hidden = false;
+					status('Ready.');
+				} catch (error) { if (auth.currentUser?.uid === user.uid) status('Admin access unavailable. UID: ' + user.uid + '. ' + error.message); }
+			});
+			$('productForm').onsubmit = async event => {
+				event.preventDefault();
+				const button = $('productForm').querySelector('[type=submit]');
+				button.disabled = true;
+				let saved = false;
+				try {
+					const data = Object.fromEntries(['name', 'category', 'pack', 'ingredients', 'description'].map(field => [field, $(field).value.trim()]));
+					if (!data.name) throw new Error('Enter a product title.');
+					const file = $('file').files[0], url = $('imageUrl').value.trim(), removeImage = $('removeImage').checked;
+					if ((file && url) || (removeImage && (file || url))) throw new Error('Choose only one image action.');
+					let images = editing ? (Array.isArray(editing.images) && editing.images.length ? editing.images : (editing.image ? [editing.image] : [])) : [];
+					if (removeImage) images = [];
+					else if (file) images = [await readImage(file)];
+					else if (url) {
+						if (!(url.startsWith('assets/') && !url.split('/').includes('..')) && new URL(url).protocol !== 'https:') throw new Error('Use an HTTPS URL or assets/ path.');
+						images = [url];
+					}
+					data.images = images;
+					data.image = images[0] || '';
+					data.published = $('published').checked;
+					status('Saving...');
+					if (editing) await updateDoc(doc(db, 'products', editing._docId), data);
+					else await addDoc(collection(db, 'products'), data);
+					saved = true;
+					resetForm();
+					await loadProducts();
+					status('Product saved.');
+				} catch (error) { status((saved ? 'Saved, but refresh failed: ' : 'Save failed: ') + error.message); }
+				finally { button.disabled = false; }
+			};
+			$('import').onclick = async () => {
+				if (!confirm('Import the static catalogue without overwriting existing imported records? Online Supabase products must be migrated separately.')) return;
+				$('import').disabled = true;
+				try {
+					const items = window.NICKS_PRODUCTS;
+					if (!Array.isArray(items) || !items.length) throw new Error('Static catalogue is empty or missing.');
+					const marker = await getDoc(doc(db, 'settings', 'catalogue'));
+					if (marker.exists() && marker.data().initialized === true) throw new Error('Catalogue is already active; import is disabled.');
+					status('Importing static catalogue...');
+					for (const [index, item] of items.entries()) {
+						const ref = doc(db, 'products', 'static-' + index);
+						if (!(await getDoc(ref)).exists()) await setDoc(ref, { ...item, published: item.published !== false });
+					}
+					await loadProducts();
+					status('Static catalogue imported. Migrate and verify online products before activating Firebase.');
+				} catch (error) { status('Import failed: ' + error.message); }
+				finally { $('import').disabled = false; }
+			};
+		}
+	</script>
+</body>
+</html>
